@@ -66,7 +66,8 @@ function go(tab) {
 
 
 // ---------- Live feed ----------
-const FEED_URL = './data/live-races.json';
+// Live feed: Cloudflare Worker (race-day-winner-feed) — real AU/NZ races, fields and fixed odds, 15 s edge cache, CORS enabled.
+const FEED_URL = 'https://race-day-winner-feed.timesnapx.workers.dev/live';
 async function loadLive(manual = false) {
   if (manual) { state.live.status = state.live.races.length ? 'refreshing' : 'loading'; renderLiveBits(); }
   try {
@@ -97,7 +98,7 @@ function liveBadgeHTML() {
   if (lv.status === 'loading') return '<div class="livebar"><span class="live-dot pending"></span><span>Loading live AU feed…</span></div>';
   if (lv.status === 'error' && !lv.races.length) return '';
   const ageMin = lv.fetchedAt ? (Date.now() - Date.parse(lv.fetchedAt)) / 60000 : 99;
-  const stale = ageMin > 20;
+  const stale = ageMin > 3;
   return '<div class="livebar"><span class="live-dot' + (stale ? ' stale' : '') + '"></span><span><b>Live ' + esc(lv.region === 'AU/NZ' ? 'AU Feed' : 'Feed') + '</b> · Updated <span data-age="' + esc(lv.fetchedAt) + '">' + L.feedAgeText(lv.fetchedAt) + '</span>' + (stale ? ' · delayed' : '') + '</span>' +
     '<button class="btn btn-sm" id="refreshLive" type="button">' + (lv.status === 'refreshing' ? '…' : '↻ Refresh Live') + '</button></div>';
 }
@@ -436,5 +437,5 @@ document.addEventListener('toggle', (e) => { if (e.target.id === 'addDrawer') st
 if (!['races', 'picks', 'dutch', 'tracker'].includes(state.tab)) state.tab = 'races';
 go(state.tab);
 loadLive();
-setInterval(() => { if (document.visibilityState === 'visible') loadLive(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.live.fetchedAt && Date.now() - Date.parse(state.live.fetchedAt) > 60000) loadLive(); });
+setInterval(() => { if (document.visibilityState === 'visible') loadLive(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.live.fetchedAt && Date.now() - Date.parse(state.live.fetchedAt) > 30000) loadLive(); });
