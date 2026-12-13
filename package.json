@@ -1,0 +1,10 @@
+{
+  "name": "race-day-winner",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Race Day Winner — Aussie racing picks, form & value (offline PWA)",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en-AU" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Race Day Winner</title>
+  <meta name="description" content="Race Day Winner — Australian racing picks, form, odds value, dutching and meet tracker. Works offline.">
+  <meta name="theme-color" content="#0b1210">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="appbar">
+      <img class="logo" src="./icons/icon-192.png" alt="" width="40" height="40">
+      <div class="brand">
+        <h1>Race Day Winner</h1>
+        <p>Form · Odds · Value</p>
+      </div>
+      <button id="installBtn" class="btn btn-install" type="button" aria-label="Install App">⬇ Install</button>
+      <button id="themeBtn" class="icon-btn" type="button" aria-label="Toggle light or dark theme">☀</button>
+    </header>
+
+    <div class="codebar" role="tablist" aria-label="Racing code" id="codeSeg">
+      <button type="button" data-code="thoroughbred" role="tab">🏇 Horses</button>
+      <button type="button" data-code="greyhound" role="tab">🐕 Greyhounds</button>
+      <button type="button" data-code="harness" role="tab">🛞 Harness</button>
+    </div>
+
+    <main id="main">
+      <section id="tab-races" class="tab" data-tab="races"></section>
+      <section id="tab-picks" class="tab" data-tab="picks" hidden></section>
+      <section id="tab-dutch" class="tab" data-tab="dutch" hidden></section>
+      <section id="tab-tracker" class="tab" data-tab="tracker" hidden></section>
+      <footer class="legal">
+        <p>Model estimates only — not betting advice. Example cards are fictional demo data. 18+ only. Gamble responsibly: <a href="https://www.gamblinghelponline.org.au/" target="_blank" rel="noopener">Gambling Help Online</a> · 1800 858 858.</p>
+      </footer>
+    </main>
+
+    <nav class="bottomnav" aria-label="Sections">
+      <button type="button" data-go="races" class="active"><span class="ni">🏁</span><span>Races</span></button>
+      <button type="button" data-go="picks"><span class="ni">🏆</span><span>Picks</span></button>
+      <button type="button" data-go="dutch"><span class="ni">⚖️</span><span>Dutching</span></button>
+      <button type="button" data-go="tracker"><span class="ni">📈</span><span>Tracker</span></button>
+    </nav>
+  </div>
+
+  <dialog id="runnerDialog" class="sheet" aria-labelledby="runnerDialogTitle">
+    <form id="runnerForm" method="dialog"></form>
+  </dialog>
+
+  <dialog id="installDialog" class="sheet">
+    <form method="dialog" class="sheet-body">
+      <h2>Install Race Day Winner</h2>
+      <p>In Chrome on your Pixel, tap the <b>⋮</b> menu → <b>Install app</b> (or <b>Add to Home screen</b> → <b>Install</b>). It then opens full-screen and works offline at the track.</p>
+      <div class="row-end"><button class="btn btn-primary" value="ok">Got it</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
