@@ -9,7 +9,9 @@ export const CODES = {
 
 export const CONDITIONS = ['Firm', 'Good', 'Soft', 'Heavy'];
 
-export const DEFAULT_WEIGHTS = { form: 1, barrier: 0.6, track: 0.6, classWeight: 0.6, odds: 0.7 };
+// Market-anchored defaults: the stripped fixed-odds market is the base (odds = 1 reproduces it exactly),
+// and form / draw / track / weight+connections tilt it — so the Top Pick stays accurate and real overlays surface as value.
+export const DEFAULT_WEIGHTS = { form: 0.7, barrier: 0.4, track: 0.3, classWeight: 0.35, odds: 1 };
 
 const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
 const round = (x, dp = 2) => { const f = 10 ** dp; return Math.round((x + Number.EPSILON) * f) / f; };
@@ -120,8 +122,16 @@ export function scoreRace(race, weights = DEFAULT_WEIGHTS) {
   const code = race.code || 'thoroughbred';
   const weightsKg = runners.map((r) => Number(r.weight)).filter((x) => x > 0);
   const avgW = weightsKg.length ? weightsKg.reduce((a, b) => a + b, 0) / weightsKg.length : 0;
-  const hasOdds = runners.every((r) => Number(r.odds) > 1);
+  const priced = runners.filter((r) => Number(r.odds) > 1).length;
+  const hasOdds = priced >= 2;
   const market = impliedProbabilities(runners.map((r) => r.odds));
+  if (hasOdds && priced < runners.length) {
+    // Unpriced runners are treated as the field's longest shot so the market term stays defined.
+    const minFair = Math.min(...market.fair.filter((p) => p > 0));
+    market.fair = market.fair.map((p) => (p > 0 ? p : minFair));
+    const t = market.fair.reduce((a, b) => a + b, 0);
+    market.fair = market.fair.map((p) => p / t);
+  }
   const K = 1.7; // spread of the logistic model
   const rows = runners.map((r, i) => {
     const comps = {
@@ -166,6 +176,14 @@ export function permutations(n, k) {
   let p = 1;
   for (let i = 0; i < k; i++) p *= n - i;
   return p;
+}
+
+// Next-to-Jump preview: most likely winner + best positive-edge runner (null when none beats its price).
+export function racePreview(scored) {
+  const rows = scored.runners || [];
+  const top = rows[0] || null;
+  const vals = rows.filter((x) => x.edge != null && x.edge > 0).sort((a, b) => b.edge - a.edge);
+  return { top, value: vals[0] || null };
 }
 
 export function exoticSuggestions(scored, unit = 1) {
@@ -366,12 +384,6 @@ export function countdownState(ms) {
   if (ms <= 0) return 'jumped';
   if (ms < 5 * 60 * 1000) return 'soon';
   return 'later';
-}
-
-// Demo jump times: stagger example races from a base time (e.g. +4m, +11m, +22m, +35m, +48m).
-export const DEMO_JUMP_OFFSETS_MIN = [4, 11, 22, 35, 48];
-export function assignDemoJumps(races, base = Date.now(), offsets = DEMO_JUMP_OFFSETS_MIN) {
-  return races.map((r, i) => ({ ...r, jumpAt: base + (offsets[i] ?? (offsets[offsets.length - 1] + 13 * (i - offsets.length + 1))) * 60000 }));
 }
 
 // "HH:MM" today (local) → epoch ms; if more than 6 h in the past, assume tomorrow.

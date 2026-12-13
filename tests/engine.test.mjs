@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../js/engine.js';
-import { EXAMPLE_RACES } from '../js/data.js';
+import { EXAMPLE_RACES } from './fixtures/example-races.js';
 import { load, save, clearAppData, PREFIX } from '../js/store.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, a + ' !≈ ' + b);
@@ -283,11 +283,8 @@ test('countdown formatting and states', () => {
   assert.equal(E.countdownState(4 * 60000), 'soon');
   assert.equal(E.countdownState(0), 'jumped');
 });
-test('demo jump times are staggered +4/+11/+22/+35/+48 min and time helpers round-trip', () => {
+test('jump time helpers round-trip', () => {
   const base = new Date(2026, 11, 13, 12, 0, 0).getTime();
-  const j = E.assignDemoJumps(EXAMPLE_RACES, base);
-  assert.deepEqual(j.map((r) => (r.jumpAt - base) / 60000), [4, 11, 22, 35, 48]);
-  assert.equal(EXAMPLE_RACES[0].jumpAt, undefined); // originals untouched
   const t = E.timeToJumpAt('14:35', base);
   assert.equal(E.jumpAtToTime(t), '14:35');
   assert.ok(t > base);

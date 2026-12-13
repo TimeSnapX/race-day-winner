@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-import { EXAMPLE_RACES } from './data.js';
+import * as L from './live.js';
 import { load, save } from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -11,13 +11,12 @@ const odd = (o) => (Number(o) > 1 ? '$' + Number(o).toFixed(2) : '—');
 const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
-const DEMO_RACES = E.assignDemoJumps(EXAMPLE_RACES, Date.now());
 const CODE_ICON = { thoroughbred: '🏇', greyhound: '🐕', harness: '🛞' };
 
 const state = {
   tab: load('tab', 'races'),
   theme: load('theme', 'dark'),
-  race: load('race', null) || clone(EXAMPLE_RACES[0]),
+  race: ((r) => (r && !r.example ? r : null))(load('race', null)),
   weights: { ...E.DEFAULT_WEIGHTS, ...load('weights', {}) },
   bets: load('tracker', []),
   dutch: load('dutch', { stake: 100, mode: 'race', picks: [], custom: ['', '', '', ''] }),
@@ -27,10 +26,11 @@ const state = {
   saved: load('races', []),
   n2jCode: load('n2j_code', 'all'),
 };
-if (state.race.example) { const d = DEMO_RACES.find((x) => x.id === state.race.id); if (d) state.race.jumpAt = d.jumpAt; }
+state.live = { status: 'loading', fetchedAt: null, source: '', region: '', races: [], error: '' };
+state.addOpen = false;
 
 function persist() {
-  if (state.race && !state.race.example && (state.race.runners || []).length) {
+  if (state.race && !state.race.example && !state.race.live && (state.race.runners || []).length) {
     state.saved = [clone(state.race), ...state.saved.filter((x) => x.id !== state.race.id)].slice(0, 20);
     save('races', state.saved);
   }
@@ -43,8 +43,9 @@ function toast(msg) {
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800);
 }
 
-const scored = () => E.scoreRace(state.race, state.weights);
-const codeInfo = () => E.CODES[state.race.code || 'thoroughbred'];
+const scored = () => (state.race ? E.scoreRace(state.race, state.weights) : { runners: [], overround: 0, overroundPct: 0, hasOdds: false });
+const codeInfo = () => E.CODES[state.race?.code || 'thoroughbred'];
+const blankRace = (code = 'thoroughbred') => ({ id: 'custom-' + Date.now(), example: false, live: false, code, venue: '', raceNo: null, name: '', distance: 1200, condition: 'Good', runners: [] });
 
 // ---------- Theme ----------
 function applyTheme() {
@@ -63,21 +64,55 @@ function go(tab) {
   save('tab', tab);
 }
 
-function setCode(code) {
-  if (state.race.example && state.race.code !== code) {
-    const ex = DEMO_RACES.find((r) => r.code === code);
-    if (ex) state.race = clone(ex);
-  } else state.race.code = code;
-  state.dutch.picks = [];
+
+// ---------- Live feed ----------
+const FEED_URL = './data/live-races.json';
+async function loadLive(manual = false) {
+  if (manual) { state.live.status = state.live.races.length ? 'refreshing' : 'loading'; renderLiveBits(); }
+  try {
+    const res = await fetch(FEED_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('Live feed HTTP ' + res.status);
+    const j = await res.json();
+    const races = (j.races || []).map(L.toEngineRace);
+    state.live = { status: 'ok', fetchedAt: j.fetchedAt, source: j.source || '', region: j.region || '', races, error: '' };
+    if (state.race?.live) {
+      const fresh = races.find((x) => x.id === state.race.id);
+      if (fresh) state.race = clone(fresh);
+    }
+    if (!state.race) {
+      const first = E.nextToJump(races, Date.now())[0];
+      if (first) state.race = clone(first);
+    }
+    if (manual) toast('Live feed refreshed');
+  } catch (e) {
+    state.live.status = 'error';
+    state.live.error = navigator.onLine === false ? 'You are offline.' : 'Could not reach the live race feed.';
+  }
   persist(); render();
+}
+function renderLiveBits() { if (state.tab === 'races') renderRaces(); if (state.tab === 'picks') renderPicks(); }
+
+function liveBadgeHTML() {
+  const lv = state.live;
+  if (lv.status === 'loading') return '<div class="livebar"><span class="live-dot pending"></span><span>Loading live AU feed…</span></div>';
+  if (lv.status === 'error' && !lv.races.length) return '';
+  const ageMin = lv.fetchedAt ? (Date.now() - Date.parse(lv.fetchedAt)) / 60000 : 99;
+  const stale = ageMin > 20;
+  return '<div class="livebar"><span class="live-dot' + (stale ? ' stale' : '') + '"></span><span><b>Live ' + esc(lv.region === 'AU/NZ' ? 'AU Feed' : 'Feed') + '</b> · Updated <span data-age="' + esc(lv.fetchedAt) + '">' + L.feedAgeText(lv.fetchedAt) + '</span>' + (stale ? ' · delayed' : '') + '</span>' +
+    '<button class="btn btn-sm" id="refreshLive" type="button">' + (lv.status === 'refreshing' ? '…' : '↻ Refresh Live') + '</button></div>';
+}
+function errorBannerHTML() {
+  if (state.live.status !== 'error') return '';
+  return '<div class="banner err"><b>Live feed unavailable.</b> ' + esc(state.live.error) + (state.live.races.length ? ' Showing the last races loaded.' : '') +
+    '<div class="row" style="margin-top:8px"><button class="btn btn-sm btn-primary" id="retryLive" type="button">Retry</button></div></div>';
 }
 
 // ---------- Races tab ----------
 function raceHeadHTML(r) {
-  const tag = r.example ? '<span class="demo-tag">Example / Demo Data</span>' : '<span class="live-tag">Your race</span>';
-  const chips = [r.raceNo ? 'Race ' + r.raceNo : '', r.distance ? r.distance + 'm' : '', r.condition ? r.condition + (r.rating ? ' ' + r.rating : '') : '', E.activeRunners(r).length + ' runners'].filter(Boolean);
+  const tag = r.live ? '<span class="live-tag">Live' + (r.country && r.country !== 'AUS' ? ' · ' + esc(r.country) : '') + '</span>' : '<span class="chip">Your race</span>';
+  const chips = [r.raceNo ? 'Race ' + r.raceNo : '', r.distance ? r.distance + 'm' : '', r.trackLabel || (r.condition ? r.condition + (r.rating ? ' ' + r.rating : '') : ''), E.activeRunners(r).length + ' runners'].filter(Boolean);
   if (r.jumpAt) chips.unshift('__CD__');
-  return '<div class="race-head"><span class="venue">' + esc(r.venue || 'Untitled race') + '</span>' + tag + '</div>' +
+  return '<div class="race-head"><span class="venue">' + CODE_ICON[r.code || 'thoroughbred'] + ' ' + esc(r.venue || 'Untitled race') + '</span>' + tag + '</div>' +
     (r.name ? '<div class="muted small">' + esc(r.name) + '</div>' : '') +
     '<div class="chips">' + chips.map((c) => c === '__CD__' ? cdPill(r.jumpAt, 'chip') : '<span class="chip">' + esc(c) + '</span>').join('') + '</div>';
 }
@@ -87,17 +122,27 @@ function cdPill(jumpAt, extra = '') {
   return '<span class="cd ' + extra + ' cd-' + E.countdownState(ms) + '" data-jump="' + Number(jumpAt) + '">⏱ ' + E.formatCountdown(ms) + '</span>';
 }
 
+function previewPills(race) {
+  const p = E.racePreview(E.scoreRace(race, state.weights));
+  if (!p.top) return '';
+  const t = p.top;
+  let h = '<span class="pp pp-top">🏆 #' + esc(t.runner.no) + ' ' + esc(t.runner.name) + ' <em>(' + odd(t.runner.odds) + ' · ' + pct(t.modelP, 0) + ')</em></span>';
+  if (p.value) h += '<span class="pp pp-val">💎 #' + esc(p.value.runner.no) + ' ' + esc(p.value.runner.name) + ' <em>(' + odd(p.value.runner.odds) + ' · +' + (p.value.edge * 100).toFixed(1) + '% edge)</em></span>';
+  return '<span class="n2j-pills">' + h + '</span>';
+}
+
 function n2jHTML() {
-  const pool = [...DEMO_RACES, ...state.saved.filter((x) => x.jumpAt)];
-  const list = E.nextToJump(pool, Date.now(), state.n2jCode).slice(0, 8);
+  const pool = [...state.live.races, ...state.saved.filter((x) => x.jumpAt)];
+  const list = E.nextToJump(pool, Date.now(), state.n2jCode).slice(0, 12);
   const filters = [['all', 'All'], ['thoroughbred', 'Horses'], ['greyhound', 'Greyhounds'], ['harness', 'Harness']];
+  const empty = state.live.status === 'loading' ? 'Loading real races…' : state.live.status === 'error' && !state.live.races.length ? 'No live races loaded — tap Retry.' : 'No upcoming races for this code right now.';
   return '<div class="card n2j"><h2>⏱ Next to Jump <span class="sub">tap → picks &amp; odds</span></h2>' +
     '<div class="n2j-filters" role="tablist" aria-label="Next to Jump code filter">' + filters.map(([k, l]) => '<button type="button" data-n2jcode="' + k + '" class="' + (state.n2jCode === k ? 'active' : '') + '">' + l + '</button>').join('') + '</div>' +
-    (list.length ? list.map((r) => '<button type="button" class="n2j-item' + (r.id === state.race.id ? ' current' : '') + '" data-n2j="' + esc(r.id) + '">' +
+    (list.length ? list.map((r) => '<button type="button" class="n2j-item' + (r.id === state.race?.id ? ' current' : '') + '" data-n2j="' + esc(r.id) + '">' +
       '<span class="n2j-ic">' + CODE_ICON[r.code || 'thoroughbred'] + '</span>' +
-      '<span class="n2j-txt"><b>' + esc(r.venue) + ' R' + esc(r.raceNo ?? '?') + '</b><span>' + esc([r.distance ? r.distance + 'm' : '', r.condition, E.jumpAtToTime(r.jumpAt), r.example ? 'Demo' : 'Yours'].filter(Boolean).join(' · ')) + '</span></span>' +
-      cdPill(r.jumpAt) + '</button>').join('') : '<div class="empty">No upcoming races for this code. Set a jump time on your race card below.</div>') +
-    '<p class="small muted" style="margin:6px 0 0">Demo jump times are staggered from when you opened the app — not live race times.</p></div>';
+      '<span class="n2j-txt"><b>' + esc(r.venue) + ' R' + esc(r.raceNo ?? '?') + '</b><span>' + esc([r.distance ? r.distance + 'm' : '', r.trackLabel || r.condition, r.state || (r.country !== 'AUS' ? r.country : ''), r.live ? '' : 'Yours'].filter(Boolean).join(' · ')) + '</span></span>' +
+      cdPill(r.jumpAt) + previewPills(r) + '</button>').join('') : '<div class="empty">' + empty + '</div>') +
+    '<p class="small muted" style="margin:6px 0 0">🏆 Top pick = highest model win % · 💎 Best value = biggest positive edge vs fixed odds. Model estimates only.</p></div>';
 }
 
 function tickCountdowns() {
@@ -108,43 +153,34 @@ function tickCountdowns() {
     el.textContent = '⏱ ' + E.formatCountdown(ms);
     if (!el.classList.contains(st)) { el.classList.remove('cd-later', 'cd-soon', 'cd-jumped', 'cd-none'); el.classList.add(st); }
   });
+  document.querySelectorAll('[data-age]').forEach((el) => { el.textContent = L.feedAgeText(el.dataset.age, now); });
 }
 setInterval(tickCountdowns, 1000);
 
 function renderRaces() {
   const r = state.race; const ci = codeInfo(); const s = scored();
-  const exs = EXAMPLE_RACES.filter((x) => x.code === (r.code || 'thoroughbred'));
-  const runnersHTML = (r.runners || []).length ? r.runners.map((x) =>
+  const runnersHTML = r && (r.runners || []).length ? r.runners.map((x) =>
     '<div class="runner' + (x.scratched ? ' scr' : '') + '">' +
       '<div class="no">' + esc(x.no) + '</div>' +
       '<div><div class="nm">' + esc(x.name) + (x.scratched ? ' <span class="chip">SCR</span>' : '') + '</div>' +
-      '<div class="meta">' + ci.drawLabel + ' ' + esc(x.barrier ?? '?') + ' · Form ' + esc(x.form || '—') + (ci.hasWeight && x.weight ? ' · ' + esc(x.weight) + 'kg' : '') + (x.jockey ? ' · ' + esc(x.jockey) : '') + '</div></div>' +
+      '<div class="meta">' + ci.drawLabel + ' ' + esc(x.barrier ?? '?') + ' · Form ' + esc(x.form || '—') + (ci.hasWeight && x.weight ? ' · ' + esc(x.weight) + 'kg' : '') + (x.jockey ? ' · ' + esc(x.jockey) : '') + (x.trainer ? ' · T ' + esc(x.trainer) : '') + '</div></div>' +
       '<div class="act"><span class="odds">' + odd(x.odds) + '</span><button class="btn btn-sm" data-edit="' + esc(x.no) + '" aria-label="Edit runner ' + esc(x.no) + '">Edit</button></div>' +
-    '</div>').join('') : '<div class="empty">No runners yet — paste a field above or add runners.</div>';
+    '</div>').join('') : '<div class="empty">No runners yet — paste a field or add runners.</div>';
 
-  $('#tab-races').innerHTML = n2jHTML() +
-    (r.example ? '<div class="banner">🧪 You are viewing an <b>Example / Demo</b> race card with fictional runners and prices. Paste a real field from TAB, Punters or Racing.com below for live analysis.</div>' : '') +
-    '<div class="card"><h2>Example cards <span class="sub">Demo data · 1 tap</span></h2><div class="examples">' +
-      exs.map((x) => '<button class="ex' + (x.id === r.id ? ' active' : '') + '" data-ex="' + esc(x.id) + '"><b>' + esc(x.venue) + ' R' + esc(x.raceNo) + '</b><span>' + esc(x.distance) + 'm · ' + esc(x.condition) + ' · Demo</span></button>').join('') +
-    '</div></div>' +
-    '<div class="card">' + raceHeadHTML(r) +
-      '<div class="grid2" style="margin-top:12px">' +
-        '<label class="f">Venue<input id="rVenue" value="' + esc(r.venue || '') + '" placeholder="e.g. Doomben"></label>' +
-        '<label class="f">Race no.<input id="rNo" type="number" inputmode="numeric" min="1" max="12" value="' + esc(r.raceNo || '') + '"></label>' +
-        '<label class="f">Distance (m)<input id="rDist" type="number" inputmode="numeric" step="50" value="' + esc(r.distance || '') + '"></label>' +
-        '<label class="f">Track condition<select id="rCond">' + E.CONDITIONS.map((c) => '<option' + (c === r.condition ? ' selected' : '') + '>' + c + '</option>').join('') + '</select></label>' +
-        '<label class="f" style="grid-column:1 / -1">Jump time (today)<input id="rJump" type="time" value="' + esc(E.jumpAtToTime(r.jumpAt)) + '"></label>' +
-      '</div>' +
-      '<div class="row small muted" style="margin-top:10px;justify-content:space-between"><span>Market overround: <b id="ovr">' + (s.hasOdds ? s.overroundPct + '%' : '—') + '</b></span><span>Stripped for fair market %</span></div>' +
-    '</div>' +
-    '<div class="card"><h2>Quick-paste a field <span class="sub">TAB · Punters · Racing.com</span></h2>' +
-      '<textarea id="paste" placeholder="Doomben R3 1350m Good 4&#10;1. Horse Name (Barrier 4) $3.80 1-2-1-4&#10;2. Another Horse (7) 57kg J: A. Rider T: B. Trainer $5.50 x213&#10;3. Third Horse (2) $12 SCR"></textarea>' +
+  $('#tab-races').innerHTML = liveBadgeHTML() + errorBannerHTML() + n2jHTML() +
+    (r ? '<div class="card">' + raceHeadHTML(r) +
+      '<div class="row small muted" style="margin-top:10px;justify-content:space-between"><span>Market overround: <b id="ovr">' + (s.hasOdds ? s.overroundPct + '%' : '—') + '</b> (stripped for fair %)</span>' +
+      '<button class="btn btn-sm btn-gold" type="button" data-go="picks">Picks →</button></div></div>' +
+      '<div class="card"><h2>Runners <span class="sub">' + E.activeRunners(r).length + ' running</span></h2><div id="runnerList">' + runnersHTML + '</div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn" id="addRunner" style="flex:1">＋ Add runner</button><button class="btn btn-gold" id="copyBrief" style="flex:1">📋 Copy Race Brief for AI</button></div></div>' : '') +
+    '<details class="card drawer"' + (state.addOpen ? ' open' : '') + ' id="addDrawer"><summary>＋ Add / Paste Race</summary>' +
+      '<div class="grid2" style="margin-top:10px">' +
+        '<label class="f">Code<select id="pCode">' + Object.entries(E.CODES).map(([k, v]) => '<option value="' + k + '">' + v.label + '</option>').join('') + '</select></label>' +
+        '<label class="f">Jump time (today)<input id="pJump" type="time"></label></div>' +
+      '<textarea id="paste" style="margin-top:8px" placeholder="Doomben R3 1350m Good 4&#10;1. Horse Name (Barrier 4) $3.80 1-2-1-4&#10;2. Another Horse (7) 57kg J: A. Rider T: B. Trainer $5.50 x213&#10;3. Third Horse (2) $12 SCR"></textarea>' +
       '<div class="row" style="margin-top:8px"><button class="btn btn-primary" id="parseBtn" style="flex:1">Parse &amp; load race</button><button class="btn" id="blankBtn">New blank</button></div>' +
       '<p class="small muted" style="margin:8px 0 0">One runner per line: number, name, (barrier), $odds, form (oldest→latest), optional kg, J:/T:. Header line picks up distance, track and race no.</p>' +
-    '</div>' +
-    '<div class="card"><h2>Runners <span class="sub">' + E.activeRunners(r).length + ' running</span></h2><div id="runnerList">' + runnersHTML + '</div>' +
-      '<div class="row" style="margin-top:10px"><button class="btn" id="addRunner" style="flex:1">＋ Add runner</button><button class="btn btn-gold" id="copyBrief" style="flex:1">📋 Copy Race Brief for AI</button></div>' +
-    '</div>';
+    '</details>';
 }
 
 // ---------- Runner editor ----------
@@ -194,7 +230,7 @@ function saveRunner(form) {
 }
 
 function markEdited() {
-  if (state.race.example) { state.race.example = false; state.race.id = 'custom-' + Date.now(); state.race.name = (state.race.name || '').replace(/^Demo\s*/, 'Edited demo · '); }
+  if (state.race?.live) { state.race.live = false; state.race.id = 'custom-' + Date.now(); state.race.name = 'Edited · ' + (state.race.name || ''); }
 }
 
 async function copyText(text) {
@@ -221,11 +257,13 @@ function pickCard(x, label, cls) {
 const SLIDERS = [['form', 'Form', 2], ['barrier', 'Barrier', 2], ['track', 'Track cond.', 2], ['classWeight', 'Class/Weight', 2], ['odds', 'Odds value', 1.5]];
 
 function renderPicks() {
-  const r = state.race; const s = scored(); const h = E.pickHighlights(s);
+  const r = state.race;
+  if (!r) { $('#tab-picks').innerHTML = liveBadgeHTML() + errorBannerHTML() + '<div class="card empty">Tap a race on <b>Next to Jump</b> to see real picks &amp; odds.<div class="row" style="justify-content:center;margin-top:10px"><button class="btn btn-primary" data-go="races">Next to Jump</button></div></div>'; return; }
+  const s = scored(); const h = E.pickHighlights(s);
   const exo = E.exoticSuggestions(s, state.exoUnit);
   const maxP = Math.max(0.01, ...s.runners.map((x) => Math.max(x.modelP, x.marketP || 0)));
   $('#tab-picks').innerHTML =
-    '<div class="card">' + raceHeadHTML(r) + '</div>' +
+    '<div class="card">' + raceHeadHTML(r) + (r.live ? '<div class="row small muted" style="margin-top:10px;justify-content:space-between"><span>Fixed odds · feed updated <span data-age="' + esc(state.live.fetchedAt) + '">' + L.feedAgeText(state.live.fetchedAt) + '</span></span><button class="btn btn-sm" id="refreshOdds" type="button">↻ Refresh Odds</button></div>' : '') + '</div>' +
     (s.runners.length ? '<div class="hero">' + pickCard(h.top, '🏆 Top pick · Win', 'top') +
       '<div class="duo">' + pickCard(h.danger, '⚠️ Danger', 'small-pick') + pickCard(h.value, '💎 Roughie', 'small-pick') + '</div></div>' : '<div class="card empty">Load a race on the Races tab to see picks.</div>') +
     '<div class="card"><h2>Handicapping sliders <span class="sub">live re-rank</span></h2>' +
@@ -285,7 +323,7 @@ function renderTracker() {
       '<div class="kpi"><span>ROI</span><b>' + st.roi + '%</b></div><div class="kpi"><span>Turnover</span><b>' + aud(st.turnover) + '</b></div><div class="kpi"><span>Bets</span><b>' + st.won + '/' + st.settled + (st.pending ? ' <small class="muted">+' + st.pending + '</small>' : '') + '</b></div></div>' +
       '<p class="small muted" style="margin:8px 0 0">All-time: ' + all.settled + ' settled · ' + all.strikeRate + '% strike · ' + aud(all.pnl) + ' P&amp;L</p></div>' +
     '<div class="card"><h2>Log a pick</h2><form id="betForm">' +
-      '<div class="grid2"><label class="f">Venue<input name="venue" value="' + esc(pre.venue || state.race.venue || '') + '"></label><label class="f">Race no.<input name="raceNo" type="number" inputmode="numeric" value="' + esc(pre.raceNo || state.race.raceNo || '') + '"></label></div>' +
+      '<div class="grid2"><label class="f">Venue<input name="venue" value="' + esc(pre.venue || state.race?.venue || '') + '"></label><label class="f">Race no.<input name="raceNo" type="number" inputmode="numeric" value="' + esc(pre.raceNo || state.race?.raceNo || '') + '"></label></div>' +
       '<label class="f" style="margin-top:8px">Runner<input name="runner" required value="' + esc(pre.runner || '') + '" placeholder="e.g. 2. Sunshine Express"></label>' +
       '<div class="grid3" style="margin-top:8px"><label class="f">Bet<select name="type"><option value="win">Win</option><option value="place">Place</option><option value="each-way">Each way</option></select></label>' +
       '<label class="f">Stake $<input name="stake" type="number" inputmode="decimal" min="0.5" step="0.5" value="10" required></label>' +
@@ -301,7 +339,6 @@ function renderTracker() {
 
 function render() {
   applyTheme();
-  $$('#codeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.code === (state.race.code || 'thoroughbred')));
   ({ races: renderRaces, picks: renderPicks, dutch: renderDutch, tracker: renderTracker })[state.tab]?.();
 }
 
@@ -311,22 +348,21 @@ document.addEventListener('click', async (e) => {
   if (!t) return;
   if (t.dataset.go) return go(t.dataset.go);
   if (t.dataset.n2jcode) { state.n2jCode = t.dataset.n2jcode; save('n2j_code', state.n2jCode); return render(); }
-  if (t.dataset.n2j) { const src = DEMO_RACES.find((x) => x.id === t.dataset.n2j) || state.saved.find((x) => x.id === t.dataset.n2j); if (src) { state.race = clone(src); state.dutch.picks = []; persist(); go('picks'); toast(src.venue + ' R' + (src.raceNo ?? '') + ' — picks & odds'); } return; }
-  if (t.dataset.code) return setCode(t.dataset.code);
+  if (t.id === 'refreshLive' || t.id === 'retryLive' || t.id === 'refreshOdds') return loadLive(true);
+  if (t.dataset.n2j) { const src = state.live.races.find((x) => x.id === t.dataset.n2j) || state.saved.find((x) => x.id === t.dataset.n2j); if (src) { state.race = clone(src); state.dutch.picks = []; persist(); go('picks'); toast(src.venue + ' R' + (src.raceNo ?? '') + ' — picks & odds'); } return; }
   if (t.id === 'themeBtn') { state.theme = state.theme === 'dark' ? 'light' : 'dark'; persist(); return applyTheme(); }
-  if (t.dataset.ex) { state.race = clone(DEMO_RACES.find((x) => x.id === t.dataset.ex)); state.dutch.picks = []; persist(); render(); return toast('Demo card loaded'); }
   if (t.id === 'parseBtn') {
     const txt = $('#paste').value; const p = E.parseRaceText(txt);
     if (!p.runners.length) return toast('No runners found — check the format');
-    const code = state.race.code || 'thoroughbred';
-    state.race = { id: 'custom-' + Date.now(), example: false, code, venue: $('#rVenue').value && !state.race.example ? $('#rVenue').value : '', raceNo: p.header.raceNo || null, name: '', distance: p.header.distance || 1200, condition: p.header.condition || 'Good', rating: p.header.rating || null,
-      runners: p.runners.map((r) => ({ ...r, jockey_rating: 3, trainer_rating: 3, track_pref: 'Any', suit: 3 })) };
+    const code = $('#pCode').value || 'thoroughbred';
+    state.race = { ...blankRace(code), raceNo: p.header.raceNo || null, distance: p.header.distance || 1200, condition: p.header.condition || 'Good', rating: p.header.rating || null,
+      jumpAt: E.timeToJumpAt($('#pJump').value), runners: p.runners.map((r) => ({ ...r, jockey_rating: 3, trainer_rating: 3, track_pref: null, suit: 3 })) };
     const firstLine = txt.split(/\r?\n/)[0] || '';
     if (!/^\s*#?\d{1,2}[.):\s]/.test(firstLine)) { const v = firstLine.replace(/\b(R|Race\s*)\d{1,2}\b.*$/i, '').replace(/\b\d{3,4}\s?m\b.*$/i, '').trim(); if (v) state.race.venue = v.slice(0, 40); }
-    state.dutch.picks = []; persist(); render(); return toast('Loaded ' + p.runners.length + ' runners');
+    state.addOpen = false; state.dutch.picks = []; persist(); render(); return toast('Loaded ' + p.runners.length + ' runners');
   }
-  if (t.id === 'blankBtn') { state.race = { id: 'custom-' + Date.now(), example: false, code: state.race.code || 'thoroughbred', venue: '', raceNo: null, name: '', distance: 1200, condition: 'Good', runners: [] }; persist(); return render(); }
-  if (t.id === 'addRunner') return openRunner(null);
+  if (t.id === 'blankBtn') { state.race = blankRace($('#pCode').value || 'thoroughbred'); state.race.jumpAt = E.timeToJumpAt($('#pJump').value); state.addOpen = false; persist(); return render(); }
+  if (t.id === 'addRunner') { if (!state.race) state.race = blankRace(); return openRunner(null); }
   if (t.dataset.edit) return openRunner(t.dataset.edit);
   if (t.hasAttribute('data-cancel')) return $('#runnerDialog').close();
   if (t.dataset.del) { state.race.runners = state.race.runners.filter((x) => String(x.no) !== t.dataset.del); markEdited(); persist(); $('#runnerDialog').close(); render(); return toast('Runner removed'); }
@@ -395,5 +431,10 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {}));
 }
 
+document.addEventListener('toggle', (e) => { if (e.target.id === 'addDrawer') state.addOpen = e.target.open; }, true);
+
 if (!['races', 'picks', 'dutch', 'tracker'].includes(state.tab)) state.tab = 'races';
 go(state.tab);
+loadLive();
+setInterval(() => { if (document.visibilityState === 'visible') loadLive(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.live.fetchedAt && Date.now() - Date.parse(state.live.fetchedAt) > 60000) loadLive(); });

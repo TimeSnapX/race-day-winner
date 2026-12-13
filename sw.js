@@ -1,8 +1,8 @@
-// Race Day Winner service worker — network-first app shell, never caches external API/auth calls.
-const CACHE_NAME = 'race-day-winner-v1';
+// Race Day Winner service worker — network-first app shell; never caches live race data (/data/), external APIs or auth calls.
+const CACHE_NAME = 'race-day-winner-v2';
 const PRECACHE = [
   './', './index.html', './style.css', './manifest.webmanifest',
-  './js/app.js', './js/engine.js', './js/data.js', './js/store.js',
+  './js/app.js', './js/engine.js', './js/live.js', './js/store.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png',
 ];
 
@@ -24,6 +24,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // third-party APIs, Google auth, CDNs: never intercepted or cached
   if (!url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
+  if (url.pathname.includes('/data/') || url.pathname.endsWith('.json') && !url.pathname.endsWith('manifest.webmanifest')) return; // live race data: always network, never cached
   if (/\/(api|auth|oauth|login|token)(\/|$)/i.test(url.pathname) || /[?&](token|key|code)=/i.test(url.search)) return;
   event.respondWith(
     fetch(req)

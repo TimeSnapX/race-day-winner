@@ -192,3 +192,21 @@ input[type=range] { padding: 0; min-height: 48px; background: transparent; borde
 .cd-later { background: color-mix(in srgb, var(--turf) 16%, var(--surface)); color: var(--turf-strong); border-color: color-mix(in srgb, var(--turf) 45%, transparent); }
 .cd-soon { background: var(--gold); color: var(--gold-ink); border-color: transparent; }
 .cd-jumped { background: var(--danger); color: #fff; border-color: transparent; }
+
+/* Live feed */
+.livebar { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 6px 6px 6px 12px; font-size: 13px; }
+.livebar > span:nth-child(2) { flex: 1; }
+.live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--turf-strong); box-shadow: 0 0 0 0 color-mix(in srgb, var(--turf) 60%, transparent); animation: pulse 2s infinite; flex: 0 0 auto; }
+.live-dot.stale { background: var(--gold); animation: none; }
+.live-dot.pending { background: var(--faint); }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--turf) 55%, transparent); } 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.banner.err { border: 1px solid var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+.n2j-item { grid-template-columns: 36px 1fr auto; }
+.n2j-pills { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.pp { display: block; font-size: 12.5px; font-weight: 700; padding: 5px 9px; border-radius: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp em { font-style: normal; font-weight: 600; opacity: .85; }
+.pp-top { background: color-mix(in srgb, var(--gold) 16%, var(--surface)); color: var(--text); border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); }
+.pp-val { background: color-mix(in srgb, var(--turf) 16%, var(--surface)); color: var(--text); border: 1px solid color-mix(in srgb, var(--turf) 45%, transparent); }
+.drawer summary { min-height: 48px; display: flex; align-items: center; font-weight: 800; font-size: 15px; cursor: pointer; list-style: none; }
+.drawer summary::-webkit-details-marker { display: none; }
+.drawer[open] summary { color: var(--turf-strong); }

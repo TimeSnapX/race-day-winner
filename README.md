@@ -5,14 +5,10 @@ Replaces the old Google AI Studio applets (Race Day Winner Picker + GallopGenius
 Gemini API key in `process.env`, had no PWA support, and asked the AI to guess races with no field data.
 
 ## Features
-- **Next to Jump** strip: soonest-first, live ticking countdowns (amber < 5m, red at jump), code filter, 1-tap into Picks & Odds.
-- Quick-paste parser for TAB / Punters / Racing.com style fields, plus a runner editor and per-race jump time.
-- Transparent scoring: form, barrier/box, track condition & suitability, class/weight + connections, market odds.
-  Model Win %, fair market % (overround stripped), fair odds and value edge (+EV / Overlay) badges.
-- Handicapping sliders, Top Pick / Danger / Roughie, Exacta / Trifecta / First 4 box costs with flexi note.
-- AUD dutching calculator (from race or custom odds), meet tracker (strike rate, place rate, P&L, ROI).
-- "Copy Race Brief for AI" — paste into Grok Bot; no API keys in the browser.
-- Example race cards are fictional **demo data** only.
+- **Live Next to Jump** from real AU/NZ races (horses, greyhounds, harness): venue, race no., distance, track, live countdowns, and per-race 🏆 Top Pick / 💎 Best Value (+EV) pills. Refresh Live + 60 s auto-refresh, Retry banner if the feed is unreachable.
+- Live data: `scripts/fetch-live-races.mjs` (zero deps) pulls the public Neds racing feed (`nextraces` + `racecard`: runners, barriers, form, jockey/driver, trainer, weight, scratchings, latest fixed-win odds) into `data/live-races.json`; `.github/workflows/update-races.yml` runs it every ~5 min (GitHub cron is best-effort) and commits only on change.
+- Market-anchored model: stripped fixed-odds market as the base, tilted by form, barrier/box, track and weight/connections. Model Win %, fair market %, fair odds, value edge badges, sliders, exotics boxes, AUD dutching and meet tracker.
+- Optional "+ Add / Paste Race" drawer for any custom field; "Copy Race Brief for AI".
 
 Storage keys are all prefixed `rdw_`. Service worker `race-day-winner-v1` is network-first and never caches cross-origin/API/auth calls.
 
